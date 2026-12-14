@@ -33,7 +33,7 @@ Tempest API
 - Safe to rerun; supports restart and incremental backfill.
 - Writes raw CSV files to:
   ```
-  s3://tempestdata-data542/historic_data/raw/
+  s3://data542-lake/tempest/historic_data/raw/
   ```
 
 ### CSV Normalization Lambda
@@ -41,7 +41,7 @@ Tempest API
 - Removes trailing commas and formatting inconsistencies.
 - Writes normalized CSVs to:
   ```
-  s3://tempestdata-data542/historic_data/clean/
+  s3://data542-lake/tempest/historic_data/clean/
   ```
 - Keeps ingestion logic separate from transformation logic.
 
@@ -63,7 +63,7 @@ Tempest API
   - `type`
 - Writes Snappy-compressed Parquet to:
   ```
-  s3://tempestdata-data542/historic_data/curated_parquet/tempest_obs/
+  s3://data542-lake/tempest/historic_data/curated_parquet/tempest_obs/
   ```
 
 ### Partitioning Strategy

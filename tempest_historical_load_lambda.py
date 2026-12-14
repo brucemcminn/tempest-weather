@@ -7,8 +7,8 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 # === CONFIG ===
-LAST_RUN_KEY = "control/last_run.txt"
-RAW_PREFIX = "historic_data/raw/"
+LAST_RUN_KEY = "tempest/control/last_run.txt"
+RAW_PREFIX = "tempest/historic_data/raw/"
 CHUNK_DAYS = 5
 THROTTLE_SECONDS = 2
 

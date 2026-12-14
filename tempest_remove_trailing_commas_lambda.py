@@ -3,7 +3,7 @@ import tempfile
 
 s3 = boto3.client("s3")
 
-LATEST_KEY = "historic_data/clean/latest.csv"
+LATEST_KEY = "tempest/historic_data/clean/latest.csv"
 
 def lambda_handler(event, context):
     # Parse the event (single record)
@@ -12,11 +12,11 @@ def lambda_handler(event, context):
     source_key = rec["s3"]["object"]["key"]
 
     # Safety: only process raw CSVs
-    if not source_key.startswith("historic_data/raw/") or not source_key.endswith(".csv"):
+    if not source_key.startswith("tempest/historic_data/raw/") or not source_key.endswith(".csv"):
         return {"statusCode": 200, "body": f"Skipped key: {source_key}"}
 
     target_bucket = source_bucket
-    target_key = source_key.replace("historic_data/raw/", "historic_data/clean/", 1)
+    target_key = source_key.replace("tempest/historic_data/raw/", "tempest/historic_data/clean/", 1)
 
     with tempfile.NamedTemporaryFile() as tmp_in, tempfile.NamedTemporaryFile() as tmp_out:
         s3.download_file(source_bucket, source_key, tmp_in.name)

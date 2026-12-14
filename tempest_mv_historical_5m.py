@@ -8,12 +8,12 @@ from datetime import datetime, timezone
 
 s3 = boto3.client("s3")
 
-CLEAN_PREFIX = "historic_data/clean/"
-MV_KEY = "historic_data/mv/obs_5m_historical.csv"
-MV_CTRL_KEY = "control/mv_5m_last_end_epoch.txt"
+CLEAN_PREFIX = "tempest/historic_data/clean/"
+MV_KEY = "tempest/historic_data/mv/obs_5m_historical.csv"
+MV_CTRL_KEY = "tempest/control/mv_5m_last_end_epoch.txt"
 
-# Expect keys like: historic_data/clean/obs_<start>_<end>.csv
-KEY_RE = re.compile(r"^historic_data/clean/obs_(\d+)_(\d+)\.csv$")
+# Expect keys like: tempest/historic_data/clean/obs_<start>_<end>.csv
+KEY_RE = re.compile(r"^tempest/historic_data/clean/obs_(\d+)_(\d+)\.csv$")
 
 OUT_HEADER = [
     "device_id","type","bucket_step_minutes","timestamp",

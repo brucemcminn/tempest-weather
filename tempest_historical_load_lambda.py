@@ -9,7 +9,9 @@ from zoneinfo import ZoneInfo
 # === CONFIG ===
 LAST_RUN_KEY = "tempest/control/last_run.txt"
 RAW_PREFIX = "tempest/historic_data/raw/"
-CHUNK_DAYS = 5
+# The API returns 1-minute readings for requests up to 24 hours and 5-minute readings
+# beyond that, so a 25-hour day (the end of daylight saving) needs two requests.
+CHUNK_HOURS = 24
 THROTTLE_SECONDS = 2
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
@@ -47,7 +49,7 @@ def lambda_handler(event, context):
     if start_date >= end_date:
         return {"statusCode": 200, "body": f"No work. start_date={start_date} end_date={end_date}"}
 
-    chunk_duration = timedelta(days=CHUNK_DAYS)
+    chunk_duration = timedelta(hours=CHUNK_HOURS)
     current_start = start_date
     chunk = 1
 
@@ -58,10 +60,15 @@ def lambda_handler(event, context):
 
         url = (
             f"https://swd.weatherflow.com/swd/rest/observations/device/{device_id}"
-            f"?time_start={start_epoch}&time_end={end_epoch}&format=csv&api_key={api_key}"
+            # The API includes the reading at time_end, which belongs to the next file.
+            f"?time_start={start_epoch}&time_end={end_epoch - 1}&format=csv&api_key={api_key}"
         )
 
-        resp = requests.get(url, timeout=60)
+        try:
+            resp = requests.get(url, timeout=60)
+        except requests.RequestException as e:
+            # The original message contains the URL, and the URL contains the API key.
+            raise RuntimeError(f"Tempest request failed: {type(e).__name__}") from None
 
         if resp.status_code == 200 and resp.text:
             key = f"{RAW_PREFIX}obs_{start_epoch}_{end_epoch}.csv"
@@ -77,11 +84,11 @@ def lambda_handler(event, context):
             msg = f"Tempest fetch failed: {resp.status_code} {resp.text[:300]}"
             raise RuntimeError(msg)
 
+        # Advance after each file lands, so a failed catch-up run resumes where it stopped.
+        _write_last_run(bucket, current_end)
+
         current_start = current_end
         chunk += 1
         time.sleep(THROTTLE_SECONDS)
-
-    # Advance control file to the cutoff (midnight local)
-    _write_last_run(bucket, end_date)
 
     return {"statusCode": 200, "body": f"Updated {LAST_RUN_KEY} to {end_date.isoformat()}"}

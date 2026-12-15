@@ -194,6 +194,24 @@ def _aggregate_clean_file_to_5m_rows(path: str):
 
     return out_rows
 
+def _row_key(line: str):
+    """device_id and timestamp, which together identify a 5-minute row."""
+    fields = line.split(",", 4)
+    return fields[0], fields[3]
+
+def _read_mv_rows(path: str) -> dict:
+    """Existing rows by key. If a key repeats, the later row wins."""
+    rows = {}
+    with open(path) as f:
+        header = f.readline().strip()
+        if header != ",".join(OUT_HEADER):
+            raise ValueError(f"Unexpected header in {MV_KEY}")
+        for line in f:
+            line = line.strip()
+            if line:
+                rows[_row_key(line)] = line
+    return rows
+
 def lambda_handler(event, context):
 
     bucket = os.getenv("S3_BUCKET")
@@ -214,38 +232,32 @@ def lambda_handler(event, context):
     if not new_keys:
         return {"statusCode":200,"body":f"No new files after {last_end}"}
 
-    with tempfile.NamedTemporaryFile(mode="w+", delete=False) as mv_tmp:
-        mv_path = mv_tmp.name
-
-    wrote_header = False
-
+    # Rows are keyed by timestamp, so a repeat replaces the earlier row instead of adding
+    # a second one. That also makes it safe to run again after a failure.
+    mv_rows = {}
     if (not rebuild) and _object_exists(bucket, MV_KEY):
-        existing = _download_to_tmp(bucket, MV_KEY)
-        with open(existing,"r") as src, open(mv_path,"w") as dst:
-            dst.write(src.read())
-        wrote_header = True
+        mv_rows = _read_mv_rows(_download_to_tmp(bucket, MV_KEY))
 
     max_end_seen = last_end
 
-    with open(mv_path,"a",newline="") as out_f:
-        writer = csv.writer(out_f)
+    for key,start_epoch,end_epoch in new_keys:
 
-        if not wrote_header:
-            writer.writerow(OUT_HEADER)
-            wrote_header = True
+        print(f"Processing {key}")
 
-        for key,start_epoch,end_epoch in new_keys:
+        local = _download_to_tmp(bucket,key)
 
-            print(f"Processing {key}")
+        for r in _aggregate_clean_file_to_5m_rows(local):
+            line = ",".join(r)
+            mv_rows[_row_key(line)] = line
 
-            local = _download_to_tmp(bucket,key)
-            rows = _aggregate_clean_file_to_5m_rows(local)
+        if end_epoch > max_end_seen:
+            max_end_seen = end_epoch
 
-            for r in rows:
-                writer.writerow(r)
-
-            if end_epoch > max_end_seen:
-                max_end_seen = end_epoch
+    with tempfile.NamedTemporaryFile(mode="w", delete=False) as out_f:
+        mv_path = out_f.name
+        out_f.write(",".join(OUT_HEADER) + "\n")
+        for line in mv_rows.values():
+            out_f.write(line + "\n")
 
     s3.upload_file(
         mv_path,

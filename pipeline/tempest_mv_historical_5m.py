@@ -86,7 +86,7 @@ def _to_float(x: str) -> float:
         return float(x)
     except Exception:
         return 0.0
-
+def _has_value(x): return x is not None and x.strip().lower() not in ("", "null", "none", "nan")
 def _to_int(x: str) -> int:
     if not x:
         return 0
@@ -114,7 +114,7 @@ def _aggregate_clean_file_to_5m_rows(path: str):
 
             def avg(field):
                 s, c = acc["avg_sums"][field], acc["avg_counts"][field]
-                return (s / c) if c else 0.0
+                return (s / c) if c else None
 
             out = {
                 "device_id": device_id,
@@ -124,16 +124,16 @@ def _aggregate_clean_file_to_5m_rows(path: str):
             }
 
             for fld in AVG_FIELDS:
-                out[fld] = str(round(avg(fld), 4))
+                out[fld] = str(round(avg(fld), 4)) if avg(fld) is not None else ""
 
             for fld in SUM_FIELDS:
                 out[fld] = str(acc["sum_vals"][fld])
 
             for fld in MAX_FIELDS:
-                out[fld] = str(acc["max_vals"][fld])
+                out[fld] = str(acc["max_vals"][fld]) if acc["max_vals"][fld] is not None else ""
 
             for fld in LAST_FIELDS:
-                out[fld] = acc["last_vals"].get(fld, "0")
+                out[fld] = acc["last_vals"].get(fld, "")
 
             for k in OUT_HEADER:
                 out.setdefault(k, "0")
@@ -155,7 +155,7 @@ def _aggregate_clean_file_to_5m_rows(path: str):
                     "avg_sums": {f: 0.0 for f in AVG_FIELDS},
                     "avg_counts": {f: 0 for f in AVG_FIELDS},
                     "sum_vals": {f: 0.0 for f in SUM_FIELDS},
-                    "max_vals": {f: 0.0 for f in MAX_FIELDS},
+                    "max_vals": {f: None for f in MAX_FIELDS},
                     "last_vals": {},
                 }
 
@@ -168,26 +168,26 @@ def _aggregate_clean_file_to_5m_rows(path: str):
                     "avg_sums": {f: 0.0 for f in AVG_FIELDS},
                     "avg_counts": {f: 0 for f in AVG_FIELDS},
                     "sum_vals": {f: 0.0 for f in SUM_FIELDS},
-                    "max_vals": {f: 0.0 for f in MAX_FIELDS},
+                    "max_vals": {f: None for f in MAX_FIELDS},
                     "last_vals": {},
                 }
 
             for fld in AVG_FIELDS:
                 v = _to_float(r.get(fld))
                 acc["avg_sums"][fld] += v
-                acc["avg_counts"][fld] += 1
+                acc["avg_counts"][fld] += 1 if _has_value(r.get(fld)) else 0
 
             for fld in SUM_FIELDS:
                 acc["sum_vals"][fld] += _to_float(r.get(fld))
 
             for fld in MAX_FIELDS:
                 v = _to_float(r.get(fld))
-                if v > acc["max_vals"][fld]:
+                if _has_value(r.get(fld)) and (acc["max_vals"][fld] is None or v > acc["max_vals"][fld]):
                     acc["max_vals"][fld] = v
 
             for fld in LAST_FIELDS:
                 val = r.get(fld, "")
-                if val:
+                if _has_value(val):
                     acc["last_vals"][fld] = val
 
         flush()

@@ -1,5 +1,5 @@
 let
-    Source = Csv.Document(Web.Contents("https://d3cvgm8x8vl6fr.cloudfront.net/tempest/historic_data/mv/obs_5m_historical.csv"),[Delimiter=",", Columns=25, Encoding=1252, QuoteStyle=QuoteStyle.None]),
+    Source = Csv.Document(Web.Contents("https://data.data542.com/tempest/historic_data/mv/obs_5m_historical.csv"),[Delimiter=",", Columns=25, Encoding=1252, QuoteStyle=QuoteStyle.None]),
     #"Promoted Headers" = Table.PromoteHeaders(Source, [PromoteAllScalars=true]),
     // Cast types — wind_dir as type number (nullable) to handle occasional API "null" strings
     #"Changed Types" = Table.TransformColumnTypes(#"Promoted Headers", {

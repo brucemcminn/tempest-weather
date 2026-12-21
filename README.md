@@ -16,19 +16,45 @@ Three AWS Lambdas move the data through S3 (`data542-lake/tempest/`). Each one's
 | `tempest_remove_trailing_commas` | `pipeline/tempest_remove_trailing_commas_lambda.py` | When a raw file lands | Writes a clean copy without the trailing commas. |
 | `tempest_mv_historical_5m` | `pipeline/tempest_mv_historical_5m.py` | 12:35 AM Pacific | Merges new clean files into one 5-minute CSV, with one row per timestamp. |
 
-The loader saves its place after each file. If a request fails, the run stops with an error and the next run continues from there.
+The Tempest loader saves its place after each file. If a request fails, the run stops with an error and the next run continues from there.
+
+### NOAA readings
+
+A fourth Lambda, `tempest_noaa_daily_loader` (`pipeline/noaa_daily_load_lambda.py`), saves NOAA's daily readings for Bellingham Airport to `tempest/noaa/bellingham_airport_daily.csv`. The [data542 MCP server](https://github.com/brucemcminn/data542-mcp) reads that file. The Power BI report gets its NOAA readings straight from NOAA instead.
+
+NOAA posts each day's readings a week or two late and can correct old ones, so every run replaces the whole file. If the reply looks incomplete, the run stops with an error and the old file stays.
+
+To set it up:
+
+1. In the Lambda console, create a Python 3.13 function named `tempest_noaa_daily_loader`, and let the console create its role.
+2. Add an inline policy to that role:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {"Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::data542-lake"},
+       {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"], "Resource": "arn:aws:s3:::data542-lake/tempest/noaa/*"}
+     ]
+   }
+   ```
+
+   Without the list permission, the first run fails because S3 reports a missing file as access denied.
+3. Set the timeout to 2 minutes and the environment variable `S3_BUCKET` to `data542-lake`. NOAA's service needs no token.
+4. Upload the code, run it once, and check that it reports the number of days saved.
+5. Schedule it nightly at 12:45 AM Pacific in EventBridge Scheduler.
 
 ## Folders
 
 | Folder | What's in it |
 | --- | --- |
-| `pipeline/` | The three Lambda scripts, and `requirements.txt` for the loader. |
+| `pipeline/` | The Lambda scripts, and `requirements.txt` for the Tempest loader. |
 | `powerbi/` | The report's Power Query M code. The .pbix file is not in the repo. |
 | `docs/` | A wireframe of the dashboard, and two write-ups of an earlier design that used AWS Glue, Parquet, and Microsoft Fabric. The current pipeline does not use that design. |
 
 ## Packaging the Lambdas
 
-The loader needs the `requests` package, so it is uploaded with its dependencies. Run this from the top of the repo:
+The Tempest loader needs the `requests` package, so it is uploaded with its dependencies. Run this from the top of the repo:
 
 ```bash
 rm -rf build tempest_loader.zip
@@ -38,7 +64,7 @@ cp pipeline/tempest_historical_load_lambda.py build/lambda_function.py
 rm -rf build
 ```
 
-The other two need only their own script, for example:
+The others need only their own script, for example:
 
 ```bash
 rm -rf build tempest_mv.zip

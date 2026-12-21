@@ -1,82 +1,58 @@
 let
     Source = Csv.Document(Web.Contents("https://d3cvgm8x8vl6fr.cloudfront.net/tempest/historic_data/mv/obs_5m_historical.csv"),[Delimiter=",", Columns=25, Encoding=1252, QuoteStyle=QuoteStyle.None]),
     #"Promoted Headers" = Table.PromoteHeaders(Source, [PromoteAllScalars=true]),
-
-    // Cast types
+    // Cast types — wind_dir as type number (nullable) to handle occasional API "null" strings
     #"Changed Types" = Table.TransformColumnTypes(#"Promoted Headers", {
         {"timestamp", Int64.Type}, {"wind_lull", type number}, {"wind_avg", type number},
-        {"wind_gust", type number}, {"wind_dir", Int64.Type}, {"pressure", type number},
+        {"wind_gust", type number}, {"wind_dir", type number}, {"pressure", type number},
         {"temperature", type number}, {"humidity", type number}, {"lux", type number},
         {"uv", type number}, {"solar_radiation", type number}, {"precip", type number},
         {"local_daily_precip", type number}, {"strike_count", Int64.Type}, {"battery", type number}
     }),
-
-    // Epoch → UTC, explicitly tagged (avoids DateTimeZone.From's silent mislabeling as system-local)
-    #"Added UTCTime" = Table.AddColumn(#"Changed Types", "UTCTime", each
-        DateTime.AddZone(#datetime(1970,1,1,0,0,0) + #duration(0,0,0,[timestamp]), 0, 0)
-    , type datetimezone),
-
-    // Dynamic DST window (Second Sunday in March to First Sunday in November)
-    #"Added ObsYear" = Table.AddColumn(#"Added UTCTime", "ObsYear",
-        each Date.Year(DateTimeZone.RemoveZone([UTCTime])), Int64.Type),
-
-    #"Added DSTStart" = Table.AddColumn(#"Added ObsYear", "DSTStart", each
-        Date.AddDays(#date([ObsYear], 3, 8), Number.Mod(7 - Date.DayOfWeek(#date([ObsYear], 3, 8), Day.Sunday), 7))
-    , type date),
-
-    #"Added DSTEnd" = Table.AddColumn(#"Added DSTStart", "DSTEnd", each
-        Date.AddDays(#date([ObsYear], 11, 1), Number.Mod(7 - Date.DayOfWeek(#date([ObsYear], 11, 1), Day.Sunday), 7))
-    , type date),
-
-    #"Added IsDST" = Table.AddColumn(#"Added DSTEnd", "IsDST", each
-        Date.From(DateTimeZone.RemoveZone([UTCTime])) >= [DSTStart] and Date.From(DateTimeZone.RemoveZone([UTCTime])) < [DSTEnd]
-    , type logical),
-
-    // Explicit fixed-offset shift to Pacific (Standard = -8, Daylight = -7) — no dependence on system timezone
-    #"Added LocalTime" = Table.AddColumn(#"Added IsDST", "LocalTime", each
-        DateTimeZone.SwitchZone([UTCTime], if [IsDST] then -7 else -8)
-    , type datetimezone),
-
-    #"Removed Helper Columns" = Table.RemoveColumns(#"Added LocalTime", {"UTCTime","ObsYear","DSTStart","DSTEnd","IsDST"}),
-
-    #"Added LocalDateTime" = Table.AddColumn(#"Removed Helper Columns", "LocalDateTime",
-        each DateTime.From([LocalTime]), type datetime),
-
+    // Epoch → Pacific local datetime — fixed-offset DST (no dependence on system/Service timezone)
+    #"Added LocalDateTime" = Table.AddColumn(#"Changed Types", "LocalDateTime", each
+        let
+            utc = #datetime(1970,1,1,0,0,0) + #duration(0,0,0,[timestamp]),
+            yr = Date.Year(utc),
+            dstStart = Date.AddDays(#date(yr,3,8), Number.Mod(7 - Date.DayOfWeek(#date(yr,3,8), Day.Sunday), 7)),
+            dstEnd = Date.AddDays(#date(yr,11,1), Number.Mod(7 - Date.DayOfWeek(#date(yr,11,1), Day.Sunday), 7)),
+            isDST = Date.From(utc) >= dstStart and Date.From(utc) < dstEnd,
+            offset = if isDST then -7 else -8
+        in
+            utc + #duration(0, offset, 0, 0)
+    , type datetime),
     #"Added Date" = Table.AddColumn(#"Added LocalDateTime", "Date",
         each DateTime.Date([LocalDateTime]), type date),
-
     #"Added Hour" = Table.AddColumn(#"Added Date", "Hour",
         each Time.Hour(DateTime.Time([LocalDateTime])), Int64.Type),
-
-    #"Added Month" = Table.AddColumn(#"Added Hour", "MonthYear",
-        each Date.ToText([Date], "MMM yyyy"), type text),
-
+    // MonthYear removed — served from DateTable relationship instead
     // Unit conversions: Metric → US
-    #"Added TempF" = Table.AddColumn(#"Added Month", "TempF",
+    #"Added TempF" = Table.AddColumn(#"Added Hour", "TempF",
         each [temperature] * 9/5 + 32, type number),
-
+    // September 2025 wind data is bad at source — null out all three wind speed columns for that month
     #"Added WindAvgMPH" = Table.AddColumn(#"Added TempF", "WindAvgMPH",
-        each [wind_avg] * 2.23694, type number),
-
+        each if Date.Year([Date]) = 2025 and Date.Month([Date]) = 9
+             then null
+             else [wind_avg] * 2.23694, type number),
     #"Added WindGustMPH" = Table.AddColumn(#"Added WindAvgMPH", "WindGustMPH",
-        each [wind_gust] * 2.23694, type number),
-
+        each if Date.Year([Date]) = 2025 and Date.Month([Date]) = 9
+             then null
+             else [wind_gust] * 2.23694, type number),
     #"Added WindLullMPH" = Table.AddColumn(#"Added WindGustMPH", "WindLullMPH",
-        each [wind_lull] * 2.23694, type number),
-
+        each if Date.Year([Date]) = 2025 and Date.Month([Date]) = 9
+             then null
+             else [wind_lull] * 2.23694, type number),
     #"Added PrecipIn" = Table.AddColumn(#"Added WindLullMPH", "PrecipIn",
         each [precip] * 0.0393701, type number),
-
     #"Added DailyPrecipIn" = Table.AddColumn(#"Added PrecipIn", "DailyPrecipIn",
         each [local_daily_precip] * 0.0393701, type number),
-
     #"Added PressureHg" = Table.AddColumn(#"Added DailyPrecipIn", "PressureInHg",
         each [pressure] * 0.0295301, type number),
-
-    // Wind direction label
+    // Wind direction label — null-safe for rows where wind_dir is null
     #"Added WindDir" = Table.AddColumn(#"Added PressureHg", "WindDirLabel", each
         let d = [wind_dir] in
-        if d >= 337.5 or d < 22.5 then "N"
+        if d = null then null
+        else if d >= 337.5 or d < 22.5 then "N"
         else if d < 67.5 then "NE"
         else if d < 112.5 then "E"
         else if d < 157.5 then "SE"
@@ -85,16 +61,15 @@ let
         else if d < 292.5 then "W"
         else "NW"
     , type text),
-
     // Heat index (Steadman simplified, only meaningful above 80°F)
     #"Added HeatIndex" = Table.AddColumn(#"Added WindDir", "HeatIndexF", each
         let t = [TempF], rh = [humidity] in
-        if t >= 80 then -42.379 + 2.04901523*t + 10.14333127*rh - 0.22475541*t*rh
+        if t = null then null
+        else if t >= 80 then -42.379 + 2.04901523*t + 10.14333127*rh - 0.22475541*t*rh
             - 0.00683783*t*t - 0.05481717*rh*rh + 0.00122874*t*t*rh
             + 0.00085282*t*rh*rh - 0.00000199*t*t*rh*rh
         else t
     , type number),
-
     #"Removed Unused" = Table.RemoveColumns(#"Added HeatIndex", {"type", "bucket_step_minutes", "device_id"})
 in
     #"Removed Unused"

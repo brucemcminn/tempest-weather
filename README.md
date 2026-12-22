@@ -26,7 +26,7 @@ NOAA posts each day's readings a week or two late and can correct old ones, so e
 
 To set it up:
 
-1. In the Lambda console, create a Python 3.13 function named `tempest_noaa_daily_loader`, and let the console create its role.
+1. In the Lambda console, create a Python 3.15 function named `tempest_noaa_daily_loader`, and let the console create its role.
 2. Add an inline policy to that role:
 
    ```json
@@ -40,7 +40,7 @@ To set it up:
    ```
 
    Without the list permission, the first run fails because S3 reports a missing file as access denied.
-3. Set the timeout to 2 minutes and the environment variable `S3_BUCKET` to `data542-lake`. NOAA's service needs no token.
+3. Set the timeout to 5 minutes, because NOAA can take a minute or more to answer from AWS, and the environment variable `S3_BUCKET` to `data542-lake`. NOAA's service needs no token.
 4. Upload the code, run it once, and check that it reports the number of days saved.
 5. Schedule it nightly at 12:45 AM Pacific in EventBridge Scheduler.
 
